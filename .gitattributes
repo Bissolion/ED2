@@ -1,0 +1,4 @@
+# Garante LF em todos os arquivos de texto, inclusive no checkout no Windows:
+# um run.sh com CRLF não executa no Linux.
+* text=auto eol=lf
+*.pdf binary

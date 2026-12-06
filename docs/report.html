@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Relatório — Persistent Storage Engine (ED2 2026/2)</title>
+<style>
+  @page { size: A4; margin: 18mm 17mm; }
+  body { font-family: "Segoe UI", Arial, sans-serif; font-size: 10.5pt; line-height: 1.42; color: #1a1a1a; }
+  h1 { font-size: 17pt; margin: 0 0 2pt; }
+  .sub { color: #555; margin: 0 0 12pt; }
+  h2 { font-size: 12.5pt; margin: 14pt 0 5pt; border-bottom: 1px solid #ccc; padding-bottom: 2pt; }
+  p { margin: 4pt 0; text-align: justify; }
+  ul { margin: 3pt 0; padding-left: 18pt; }
+  li { margin: 1.5pt 0; }
+  table { border-collapse: collapse; width: 100%; margin: 6pt 0; font-size: 9.5pt; }
+  th, td { border: 1px solid #bbb; padding: 3pt 6pt; text-align: left; vertical-align: top; }
+  th { background: #f0f0f0; }
+  td.n { text-align: right; }
+  code, pre { font-family: Consolas, "Courier New", monospace; font-size: 9pt; }
+  pre { background: #f6f6f6; border: 1px solid #ddd; padding: 5pt 7pt; margin: 5pt 0; white-space: pre-wrap; }
+  .fill { background: #fff3c4; }
+</style>
+</head>
+<body>
+
+<h1>Persistent Storage Engine</h1>
+<p class="sub">Estrutura de Dados II — Trabalho Semestral 2026/2 · Grupo <span class="fill">XX</span><br>
+Luiz Felipe Bissoli · Miguel Ribeiro · Gustavo Rodrigues</p>
+
+<h2>1. Visão geral</h2>
+<p>O engine é um armazenamento chave-valor persistente com chaves <code>uint64</code> e valores de tamanho
+variável. Ele lê operações PUT, GET, DELETE e VERIFY em JSON Lines e grava uma resposta por linha, na mesma
+ordem e com o mesmo <code>id</code>. Foi escrito em Python 3 usando só a biblioteca padrão: toda a
+persistência é feita pelo grupo, com arquivos binários próprios, sem banco de dados ou engine pronto.</p>
+
+<h2>2. Arquitetura</h2>
+<p>A solução combina duas estruturas em memória secundária:</p>
+<ul>
+  <li><b>Log de dados append-only</b> (<code>data.log</code>): todo PUT e todo DELETE acrescentam um registro
+  no fim do arquivo. Nada é reescrito, então gravar um valor novo nunca corrompe um antigo. O log é a fonte
+  da verdade: lendo-o do início ao fim é possível reconstruir todo o estado.</li>
+  <li><b>Índice hash em disco</b> (<code>index.idx</code>): tabela com endereçamento aberto e sondagem linear
+  que associa cada chave ao offset da sua versão atual no log. Cada operação lê e escreve só os slots que
+  visita, com <code>seek</code> + <code>read</code>/<code>write</code>. Assim, <b>nem os valores nem o índice
+  precisam caber na RAM</b>, o que atende à regra de que a solução não pode depender de manter o dataset em
+  memória.</li>
+</ul>
+<pre>src/main.py           leitura/escrita JSONL e argumentos de linha de comando
+src/ase/protocol.py   validação das requisições e montagem das respostas
+src/ase/engine.py     PUT/GET/DELETE/VERIFY, abertura e fechamento
+src/ase/datalog.py    arquivo de dados append-only (data.log)
+src/ase/hashindex.py  tabela hash em disco (index.idx)</pre>
+<p><b>Operações.</b> <i>PUT</i> acrescenta o registro ao log e grava o offset no slot da chave (uma sobrescrita
+só troca o offset). <i>GET</i> localiza o slot, lê o registro no offset e confere assinatura, CRC e chave.
+<i>DELETE</i> grava um <i>tombstone</i> no log e marca o slot como removido; reinserir é um PUT normal.
+<i>VERIFY</i> relê o log validando cada registro, monta em um arquivo temporário (em disco) o índice que
+deveria existir e compara com <code>index.idx</code>.</p>
+<p><b>Por que essa estrutura.</b> O enunciado não exige uma estrutura específica. O log append-only é a forma
+mais simples de garantir persistência e sobrescrita corretas, e a escrita é sempre sequencial. O índice hash dá
+acesso O(1) esperado por chave. Uma B+ Tree também resolveria, mas só seria necessária para consultas por
+intervalo (SCAN), que não são requisito desta edição.</p>
+
+<h2>3. Formato dos arquivos</h2>
+<p>Todos os inteiros são little-endian.</p>
+<table>
+  <tr><th colspan="3"><code>data.log</code> — cabeçalho de 16 bytes: <code>"ASELOG01"</code>, versão (u32), reservado (u32)</th></tr>
+  <tr><th>Campo</th><th>Tamanho</th><th>Descrição</th></tr>
+  <tr><td>magic</td><td>4 B</td><td><code>0xA5E1D00D</code>, marca o início de um registro</td></tr>
+  <tr><td>flags</td><td>1 B</td><td>0 = valor, 1 = remoção (tombstone)</td></tr>
+  <tr><td>key</td><td>8 B</td><td>chave <code>uint64</code></td></tr>
+  <tr><td>length</td><td>4 B</td><td>tamanho do valor em bytes (limite de 4 GiB)</td></tr>
+  <tr><td>value</td><td>N B</td><td>valor, guardado como texto JSON em UTF-8</td></tr>
+  <tr><td>crc32</td><td>4 B</td><td>CRC32 de flags + key + length + value</td></tr>
+</table>
+<table>
+  <tr><th colspan="3"><code>index.idx</code> — cabeçalho de 48 bytes: <code>"ASEIDX01"</code>, versão, flag <i>clean</i>, nº de slots, ocupados, removidos, tamanho do log</th></tr>
+  <tr><th>Campo do slot</th><th>Tamanho</th><th>Descrição</th></tr>
+  <tr><td>state</td><td>1 B</td><td>0 = vazio, 1 = ocupado, 2 = removido</td></tr>
+  <tr><td>key</td><td>8 B</td><td>chave</td></tr>
+  <tr><td>offset</td><td>8 B</td><td>posição do registro atual no <code>data.log</code></td></tr>
+</table>
+<p>O slot inicial é escolhido pelo finalizador <i>splitmix64</i>, que espalha bem chaves sequenciais. A tabela
+começa com 1024 slots; quando ocupados + removidos passam de 70%, ela é reconstruída em um arquivo novo
+(com o dobro de slots, ou do mesmo tamanho se a carga for quase só de removidos) e substitui a antiga com
+<code>os.replace</code>.</p>
+
+<h2>4. Persistência</h2>
+<ul>
+  <li>Ao abrir, o engine marca o índice como "em uso" (<code>clean = 0</code>).</li>
+  <li>Ao terminar normalmente, faz <code>fsync</code> do log e do índice e grava <code>clean = 1</code> junto
+  com o tamanho atual do log.</li>
+  <li>Na próxima abertura, se o índice não existir, estiver com <code>clean = 0</code> ou não corresponder ao
+  tamanho do log, ele é <b>reconstruído a partir do log</b>. Isso cobre, por exemplo, um índice apagado ou uma
+  execução interrompida.</li>
+  <li>Cabeçalhos com assinatura ou versão inválida não são sobrescritos: o engine escreve o motivo no stderr e
+  responde erro para cada operação, sem encerrar em silêncio.</li>
+</ul>
+
+<h2>5. Testes e resultados</h2>
+<p>Os testes do grupo (<code>tests/run_tests.sh</code>) executam o workload público com o verificador da
+disciplina, dois workloads grandes gerados com um <code>dict</code> como modelo de referência
+(<code>tests/gen_workloads.py</code>) e 13 testes unitários. Os testes unitários cobrem sobrescrita repetida,
+reinserção após reinício, chaves 0 e 2<sup>64</sup>−1, valores de tamanhos diferentes, requisições inválidas,
+VERIFY detectando um byte alterado, cabeçalho destruído, índice apagado ou desatualizado e um teste aleatório
+comparado com um <code>dict</code> ao longo de 5 processos (forçando rehash).</p>
+<p>Resultados dos dois workloads, cada um executado em duas fases (dois processos) sobre o mesmo diretório
+de dados:</p>
+<table>
+  <tr><th>Workload / fase</th><th>PUT</th><th>GET</th><th>DELETE</th><th>VERIFY</th><th>Tempo</th><th>data.log</th><th>index.idx</th><th>Resultado</th></tr>
+  <tr><td>Público — setup</td><td class="n">3</td><td class="n">3</td><td class="n">1</td><td class="n">1</td><td class="n">0,18 s</td><td class="n">159 B</td><td class="n">17 KB</td><td>PASS (8/8)</td></tr>
+  <tr><td>Público — restart</td><td class="n">1</td><td class="n">3</td><td class="n">0</td><td class="n">1</td><td class="n">0,17 s</td><td class="n">—</td><td class="n">—</td><td>PASS (5/5)</td></tr>
+  <tr><td>Grande — setup</td><td class="n">11.779</td><td class="n">5.290</td><td class="n">2.933</td><td class="n">1</td><td class="n">1,25 s</td><td class="n">12,7 MiB</td><td class="n">136 KiB</td><td>PASS (20.003)</td></tr>
+  <tr><td>Grande — restart</td><td class="n">6.679</td><td class="n">10.199</td><td class="n">3.124</td><td class="n">1</td><td class="n">1,19 s</td><td class="n">20,1 MiB</td><td class="n">136 KiB</td><td>PASS (20.003)</td></tr>
+</table>
+<p>O workload grande usa 5.002 chaves e valores de 0 a 5.000 bytes com caracteres acentuados; o VERIFY ao fim
+de cada fase respondeu <code>ok</code>. Tempos medidos em um notebook com Windows 11 e Python 3.13, incluindo a
+inicialização do interpretador. O crescimento do <code>data.log</code> entre as fases (de 12,7 para 20,1 MiB)
+mostra o custo da falta de compactação: versões antigas continuam no arquivo, enquanto o índice ficou do
+mesmo tamanho porque o número de chaves não mudou.</p>
+<p>Como teste extra, também executamos o engine contra 18 casos de teste de outro grupo. Todos passaram,
+exceto um que trata como erro valores que não são string e linhas sem <code>id</code>, pontos que o enunciado
+não define. Nossa decisão foi aceitar qualquer valor JSON e devolvê-lo exatamente como entrou.</p>
+
+<h2>6. Limitações</h2>
+<ul>
+  <li><b>Sem compactação:</b> valores sobrescritos e removidos continuam ocupando espaço no log. Uma melhoria
+  seria reescrever só os registros vivos em um arquivo novo e trocá-lo com <code>os.replace</code>.</li>
+  <li><b>Sem recuperação após crash</b> (não é requisito): um registro gravado pela metade no fim do log é
+  detectado pelo VERIFY, mas não é reparado automaticamente.</li>
+  <li><b>Um processo por vez</b> em cada diretório de dados; não há trava contra acesso concorrente.</li>
+  <li>Cada GET lê o valor inteiro para a memória; o limite é de 4 GiB por valor.</li>
+  <li>Python é mais lento que uma linguagem compilada, mas o foco do trabalho é correção, não desempenho.</li>
+</ul>
+
+<h2>7. Contribuição dos integrantes</h2>
+<table>
+  <tr><th>Integrante</th><th>Contribuição</th></tr>
+  <tr><td>Luiz Felipe Bissoli</td><td class="fill">[descrever]</td></tr>
+  <tr><td>Miguel Ribeiro</td><td class="fill">[descrever]</td></tr>
+  <tr><td>Gustavo Rodrigues</td><td class="fill">[descrever]</td></tr>
+</table>
+
+<h2>8. Uso de IA generativa</h2>
+<p class="fill">[Revisar antes da entrega.] Usamos o Claude (Anthropic) para revisar o código, rodar e comparar
+testes, organizar o repositório para a entrega e redigir partes do README e deste relatório. Todo o conteúdo foi
+revisado pelo grupo, que é responsável pela solução e por sua compreensão.</p>
+
+</body>
+</html>

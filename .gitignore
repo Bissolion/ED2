@@ -1,0 +1,5 @@
+__pycache__/
+*.pyc
+/data*/
+*-results.jsonl
+ED2_2026_2_grupo-*.zip

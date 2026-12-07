@@ -6,9 +6,9 @@ Mecanismo de armazenamento chave-valor persistente. As chaves são `uint64` e os
 
 | Nome | Matrícula |
 |---|---|
-| Luiz Felipe Bissoli | [MATRÍCULA] |
-| Miguel Ribeiro | [MATRÍCULA] |
-| Gustavo Rodrigues | [MATRÍCULA] |
+| Luiz Felipe Bissoli | 20230018086 |
+| Miguel Ribeiro | 20230004142 |
+| Gustavo Rodrigues | 20230000107 |
 
 ## Linguagem, versões e pré-requisitos
 
@@ -134,7 +134,7 @@ O `report.pdf` é gerado a partir de `docs/report.html`: abra o HTML no navegado
 ## Empacotamento para a entrega
 
 ```bash
-tests/make_zip.sh 07   # gera ED2_2026_2_grupo-07.zip (troque 07 pelo número do grupo)
+tests/make_zip.sh MLG   # gera ED2_2026_2_grupo-MLG.zip
 ```
 
 O script monta o zip a partir do último commit, com `README.md`, `run.sh`, `src/`, `tests/` e `report.pdf` na raiz, e roda o workload público dentro do zip extraído para conferir que ele funciona.

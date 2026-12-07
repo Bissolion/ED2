@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Gera o zip de entrega a partir do último commit e testa o zip extraído.
-# Uso: tests/make_zip.sh NUMERO_DO_GRUPO
+# Uso: tests/make_zip.sh SIGLA_DO_GRUPO   (ex.: MLG)
 set -euo pipefail
-[ $# -eq 1 ] || { echo "uso: $0 NUMERO_DO_GRUPO" >&2; exit 2; }
+[ $# -eq 1 ] || { echo "uso: $0 SIGLA_DO_GRUPO" >&2; exit 2; }
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 ZIP="$ROOT/ED2_2026_2_grupo-$1.zip"

@@ -54,7 +54,8 @@ src/ase/hashindex.py  tabela hash em disco (index.idx)</pre>
 só troca o offset). <i>GET</i> localiza o slot, lê o registro no offset e confere assinatura, CRC e chave.
 <i>DELETE</i> grava um <i>tombstone</i> no log e marca o slot como removido; reinserir é um PUT normal.
 <i>VERIFY</i> relê o log validando cada registro, monta em um arquivo temporário (em disco) o índice que
-deveria existir e compara com <code>index.idx</code>.</p>
+deveria existir e compara com <code>index.idx</code>. Por fim, confere se os contadores de chaves ocupadas e
+de slots removidos gravados no cabeçalho do índice batem com o conteúdo real da tabela.</p>
 <p><b>Por que essa estrutura.</b> O enunciado não exige uma estrutura específica. O log append-only é a forma
 mais simples de garantir persistência e sobrescrita corretas, e a escrita é sempre sequencial. O índice hash dá
 acesso O(1) esperado por chave. Uma B+ Tree também resolveria, mas só seria necessária para consultas por
@@ -99,9 +100,9 @@ começa com 1024 slots; quando ocupados + removidos passam de 70%, ela é recons
 <h2>5. Testes e resultados</h2>
 <p>Os testes do grupo (<code>tests/run_tests.sh</code>) executam o workload público com o verificador da
 disciplina, dois workloads grandes gerados com um <code>dict</code> como modelo de referência
-(<code>tests/gen_workloads.py</code>) e 13 testes unitários. Os testes unitários cobrem sobrescrita repetida,
-reinserção após reinício, chaves 0 e 2<sup>64</sup>−1, valores de tamanhos diferentes, requisições inválidas,
-VERIFY detectando um byte alterado, cabeçalho destruído, índice apagado ou desatualizado e um teste aleatório
+(<code>tests/gen_workloads.py</code>) e 15 testes unitários. Os testes unitários cobrem sobrescrita repetida,
+reinserção após reinício, chaves 0 e 2<sup>64</sup>−1, valores de tamanhos diferentes, requisições inválidas
+(inclusive operação sem <code>id</code>), VERIFY detectando um byte alterado e um contador do índice adulterado, cabeçalho destruído, índice apagado ou desatualizado e um teste aleatório
 comparado com um <code>dict</code> ao longo de 5 processos (forçando rehash).</p>
 <p>Resultados dos dois workloads, cada um executado em duas fases (dois processos) sobre o mesmo diretório
 de dados:</p>
@@ -117,9 +118,10 @@ de cada fase respondeu <code>ok</code>. Tempos medidos em um notebook com Window
 inicialização do interpretador. O crescimento do <code>data.log</code> entre as fases (de 12,7 para 20,1 MiB)
 mostra o custo da falta de compactação: versões antigas continuam no arquivo, enquanto o índice ficou do
 mesmo tamanho porque o número de chaves não mudou.</p>
-<p>Como teste extra, também executamos o engine contra 18 casos de teste de outro grupo. Todos passaram,
-exceto um que trata como erro valores que não são string e linhas sem <code>id</code>, pontos que o enunciado
-não define. Nossa decisão foi aceitar qualquer valor JSON e devolvê-lo exatamente como entrou.</p>
+<p>Como teste extra, também executamos o engine contra 18 casos de teste de outro grupo. Após a revisão,
+passamos a recusar operações sem <code>id</code>, já que o enunciado exige um identificador em cada operação.
+A única divergência restante é o tipo do valor: o outro grupo recusa valores que não são string, o que o
+enunciado não define. Nossa decisão foi aceitar qualquer valor JSON e devolvê-lo exatamente como entrou.</p>
 
 <h2>6. Limitações</h2>
 <ul>
@@ -129,6 +131,8 @@ não define. Nossa decisão foi aceitar qualquer valor JSON e devolvê-lo exatam
   detectado pelo VERIFY, mas não é reparado automaticamente.</li>
   <li><b>Um processo por vez</b> em cada diretório de dados; não há trava contra acesso concorrente.</li>
   <li>Cada GET lê o valor inteiro para a memória; o limite é de 4 GiB por valor.</li>
+  <li><b>Sem transações:</b> se a escrita no índice falhar depois de o registro já estar no log, a operação
+  responde erro, mas o registro reaparece se o índice for reconstruído. É uma falha de E/S excepcional.</li>
   <li>Python é mais lento que uma linguagem compilada, mas o foco do trabalho é correção, não desempenho.</li>
 </ul>
 

@@ -21,7 +21,9 @@ Cada slot (17 bytes):
     offset  u64
 
 Quando (ocupados + removidos) passa de 70% dos slots, a tabela é
-reconstruída em um arquivo novo com o dobro de slots (rehash), lendo a
+reconstruída em um arquivo novo (rehash): com o dobro de slots se mais da
+metade da carga for de slots ocupados, ou com o mesmo tamanho se a carga for
+quase toda de slots removidos (só limpa as marcas de remoção), lendo a
 tabela antiga sequencialmente em blocos.
 """
 
@@ -85,6 +87,13 @@ class HashIndex:
         self.file.seek(0, os.SEEK_END)
         if self.file.tell() != IDX_HEADER.size + nslots * SLOT.size:
             raise CorruptionError("index.idx: tamanho do arquivo não bate com o cabeçalho")
+        if clean not in (0, 1):
+            raise CorruptionError("index.idx: flag clean inválida (%d)" % clean)
+        if used + deleted > nslots:
+            raise CorruptionError(
+                "index.idx: contadores inválidos (%d ocupados + %d removidos > %d slots)"
+                % (used, deleted, nslots)
+            )
         self.clean = clean
         self.nslots = nslots
         self.used = used
@@ -109,7 +118,10 @@ class HashIndex:
 
     def _read_slot(self, i):
         self.file.seek(self._slot_pos(i))
-        return SLOT.unpack(self.file.read(SLOT.size))
+        raw = self.file.read(SLOT.size)
+        if len(raw) != SLOT.size:
+            raise CorruptionError("index.idx: slot %d incompleto (arquivo truncado)" % i)
+        return SLOT.unpack(raw)
 
     def _write_slot(self, i, state, key, offset):
         self.file.seek(self._slot_pos(i))
@@ -162,6 +174,27 @@ class HashIndex:
         self.deleted += 1
         return True
 
+    def count_states(self):
+        """Conta (ocupados, removidos) percorrendo a tabela inteira em blocos."""
+        used = deleted = 0
+        i = 0
+        while i < self.nslots:
+            n = min(SCAN_CHUNK_SLOTS, self.nslots - i)
+            self.file.seek(self._slot_pos(i))
+            raw = self.file.read(n * SLOT.size)
+            if len(raw) != n * SLOT.size:
+                raise CorruptionError("index.idx: arquivo truncado no slot %d" % i)
+            for j in range(n):
+                state = raw[j * SLOT.size]
+                if state == USED:
+                    used += 1
+                elif state == DELETED:
+                    deleted += 1
+                elif state != EMPTY:
+                    raise CorruptionError("index.idx: estado inválido no slot %d" % (i + j))
+            i += n
+        return used, deleted
+
     def iter_used(self):
         """Percorre os slots ocupados em ordem, lendo em blocos."""
         i = 0
@@ -169,6 +202,8 @@ class HashIndex:
             n = min(SCAN_CHUNK_SLOTS, self.nslots - i)
             self.file.seek(self._slot_pos(i))
             raw = self.file.read(n * SLOT.size)
+            if len(raw) != n * SLOT.size:
+                raise CorruptionError("index.idx: arquivo truncado no slot %d" % i)
             for j in range(n):
                 state, key, off = SLOT.unpack_from(raw, j * SLOT.size)
                 if state == USED:

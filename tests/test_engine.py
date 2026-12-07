@@ -136,6 +136,27 @@ class TestErros(EngineTestCase):
         self.assertIn("CRC", r[0]["message"])
         self.assertEqual(r[1]["status"], "error")
 
+    def test_operacao_sem_id_nao_e_executada(self):
+        r = self.run_ops(None, raw_lines=[
+            '{"op": "put", "key": 1, "value": "sem-id"}',
+            '{"id": 2, "op": "get", "key": 1}',
+        ])
+        self.assertEqual(r[0]["status"], "error")
+        self.assertIsNone(r[0]["id"])
+        self.assertIn("id", r[0]["message"])
+        self.assertEqual(r[1], {"id": 2, "status": "not_found"})
+
+    def test_verify_detecta_contador_de_removidos_errado(self):
+        self.run_ops([{"id": 1, "op": "put", "key": 1, "value": "x"}])
+        idx = self.data / "index.idx"
+        raw = bytearray(idx.read_bytes())
+        # Cabeçalho: magic 8 + versão 4 + clean 4 + nslots 8 + used 8 -> deleted no byte 32.
+        raw[32] = 5
+        idx.write_bytes(bytes(raw))
+        r = self.run_ops([{"id": 1, "op": "verify"}])
+        self.assertEqual(r[0]["status"], "error")
+        self.assertIn("removidos", r[0]["message"])
+
     def test_cabecalho_destruido_gera_erro_claro(self):
         self.run_ops([{"id": 1, "op": "put", "key": 1, "value": "x"}])
         (self.data / "data.log").write_bytes(b"lixo")

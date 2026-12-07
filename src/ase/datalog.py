@@ -103,6 +103,8 @@ class DataLog:
             raise CorruptionError("data.log: offset %d fora do arquivo" % offset)
         self.file.seek(offset)
         raw = self.file.read(REC_HEADER.size)
+        if len(raw) != REC_HEADER.size:
+            raise CorruptionError("data.log: registro truncado no offset %d" % offset)
         magic, flags, key, length = REC_HEADER.unpack(raw)
         if magic != REC_MAGIC:
             raise CorruptionError("data.log: registro sem assinatura no offset %d" % offset)
@@ -112,7 +114,10 @@ class DataLog:
         if offset + total > self.size:
             raise CorruptionError("data.log: registro truncado no offset %d" % offset)
         value = self.file.read(length)
-        (crc,) = REC_CRC.unpack(self.file.read(REC_CRC.size))
+        raw_crc = self.file.read(REC_CRC.size)
+        if len(value) != length or len(raw_crc) != REC_CRC.size:
+            raise CorruptionError("data.log: registro truncado no offset %d" % offset)
+        (crc,) = REC_CRC.unpack(raw_crc)
         if crc != _crc(flags, key, value):
             raise CorruptionError("data.log: CRC inválido no registro do offset %d" % offset)
         return Record(offset, flags, key, value, total)

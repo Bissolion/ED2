@@ -138,10 +138,22 @@ class StorageEngine:
         except CorruptionError as exc:
             problems.append(str(exc))
 
-        if not problems and used != self.index.used:
-            problems.append(
-                "index.idx: cabeçalho diz %d chaves, mas há %d slots ocupados" % (self.index.used, used)
-            )
+        if not problems:
+            # 3) Os contadores do cabeçalho batem com o conteúdo real da tabela.
+            try:
+                real_used, real_deleted = self.index.count_states()
+            except CorruptionError as exc:
+                return [str(exc)]
+            if real_used != self.index.used:
+                problems.append(
+                    "index.idx: cabeçalho diz %d chaves, mas há %d slots ocupados"
+                    % (self.index.used, real_used)
+                )
+            if real_deleted != self.index.deleted:
+                problems.append(
+                    "index.idx: cabeçalho diz %d slots removidos, mas há %d"
+                    % (self.index.deleted, real_deleted)
+                )
         return problems
 
     def close(self):

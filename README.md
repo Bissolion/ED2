@@ -62,7 +62,7 @@ Entrada e saída em JSONL, uma resposta por linha, na mesma ordem da entrada.
 | `{"id":3,"op":"delete","key":K}` | `{"id":3,"status":"ok"}` ou `{"id":3,"status":"not_found"}` se a chave não existir |
 | `{"id":4,"op":"verify"}` | `{"id":4,"status":"ok"}` ou erro com a descrição do problema |
 
-Uma requisição inválida (chave fora de `uint64`, campo ausente, operação desconhecida, linha que não é JSON) gera `{"id":…,"status":"error","message":"…"}`. O engine continua processando as linhas seguintes. Se os arquivos de dados estiverem ilegíveis, o engine escreve o motivo no stderr, responde erro para cada operação e termina com código 1.
+Uma requisição inválida (sem `id`, chave fora de `uint64`, campo ausente, operação desconhecida, linha que não é JSON) gera `{"id":…,"status":"error","message":"…"}`. O engine continua processando as linhas seguintes. Se os arquivos de dados estiverem ilegíveis, o engine escreve o motivo no stderr, responde erro para cada operação e termina com código 1.
 
 ## Arquitetura
 
@@ -95,14 +95,14 @@ Cabeçalho de 48 bytes (`"ASEIDX01"`, versão, flag *clean*, nº de slots, ocupa
 
 - O hash é o finalizador *splitmix64*, com endereçamento aberto e sondagem linear.
 - Cada operação lê e escreve só os slots que visita (`seek` + `read`/`write`). Nem o índice nem os dados precisam caber na RAM.
-- Quando ocupados + removidos passam de 70% dos slots, o índice é reconstruído em um arquivo novo com o dobro do tamanho e depois substitui o antigo com `os.replace`.
+- Quando ocupados + removidos passam de 70% dos slots, o índice é reconstruído em um arquivo novo, que depois substitui o antigo com `os.replace`. O arquivo novo tem o dobro de slots se mais da metade da carga for de slots ocupados; se a carga for quase toda de slots removidos, ele mantém o mesmo tamanho e só limpa as marcas de remoção.
 
 ### Operações
 
 - **PUT**: acrescenta um registro ao log e grava o offset no slot da chave. Uma sobrescrita só troca o offset do slot.
 - **GET**: encontra o slot, lê o registro no offset e confere magic, CRC e chave.
 - **DELETE**: grava um tombstone no log e marca o slot como removido. Reinserir é um PUT normal.
-- **VERIFY**: lê o log inteiro validando cada registro (magic, limites, CRC) e monta, em um arquivo temporário em disco, o índice que deveria existir. Em seguida compara esse índice com `index.idx`.
+- **VERIFY**: lê o log inteiro validando cada registro (magic, limites, CRC) e monta, em um arquivo temporário em disco, o índice que deveria existir. Em seguida compara esse índice com `index.idx` e confere se os contadores de ocupados e removidos do cabeçalho batem com a tabela.
 
 ### Persistência
 
@@ -114,6 +114,7 @@ Ao terminar normalmente, o engine faz `fsync` dos dois arquivos e grava `clean =
 - **Sem recuperação após crash** (não é requisito). Se o índice estiver desatualizado, ele é reconstruído, mas um registro parcialmente gravado no fim do log é detectado pelo VERIFY e não é reparado.
 - **Sem concorrência**: um processo por diretório de dados.
 - **Um valor é lido inteiro para a memória** em cada GET. O limite é 4 GiB por valor.
+- **Sem transações**: se a escrita no índice falhar depois de o registro já ter sido acrescentado ao log, a operação responde erro, mas o registro continua no log e reaparece se o índice for reconstruído. É uma situação excepcional (falha de E/S) e recuperação após falhas não é requisito.
 
 ## Estrutura do repositório
 

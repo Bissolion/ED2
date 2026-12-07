@@ -1,6 +1,7 @@
 """Tradução entre linhas JSONL e chamadas ao engine."""
 
 import json
+import struct
 
 from .errors import CorruptionError
 
@@ -38,7 +39,11 @@ def decode_value(raw):
 
 def handle(engine, req):
     """Executa uma requisição (dict) e devolve a resposta (dict)."""
-    op_id = req.get("id")
+    if "id" not in req:
+        # O protocolo exige um id em toda operação; sem ele a operação não é
+        # executada. A unicidade dos ids é responsabilidade do workload.
+        return error(None, "campo 'id' ausente")
+    op_id = req["id"]
     op = req.get("op")
     try:
         if not isinstance(op, str):
@@ -74,7 +79,8 @@ def handle(engine, req):
         raise RequestError("operação desconhecida: %r" % op)
     except RequestError as exc:
         return error(op_id, str(exc))
-    except CorruptionError as exc:
+    except (CorruptionError, struct.error) as exc:
+        # struct.error: leitura binária com menos bytes que o esperado.
         return error(op_id, "dados corrompidos: %s" % exc)
     except (OSError, ValueError) as exc:
         return error(op_id, "erro de E/S: %s" % exc)

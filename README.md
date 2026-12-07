@@ -6,9 +6,9 @@ Mecanismo de armazenamento chave-valor persistente. As chaves são `uint64` e os
 
 | Nome | Matrícula |
 |---|---|
-| Luiz Felipe Bissoli | [MATRÍCULA] |
-| Miguel Ribeiro | [MATRÍCULA] |
-| Gustavo Rodrigues | [MATRÍCULA] |
+| Luiz Felipe Bissoli | 20230018086 |
+| Miguel Ribeiro | 20230004142 |
+| Gustavo Rodrigues | 20230000107 |
 
 ## Linguagem, versões e pré-requisitos
 

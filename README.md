@@ -1,5 +1,7 @@
 # ED2 · Armazenamento chave-valor em disco
 
+[Repositório do projeto no GitHub](https://github.com/Bissolion/ED2)
+
 ## Integrantes
 
 - Luiz Felipe Bissoli

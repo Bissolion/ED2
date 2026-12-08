@@ -1,5 +1,11 @@
 # ED2 · Armazenamento chave-valor em disco
 
+## Integrantes
+
+- Luiz Felipe Bissoli
+- Miguel Ribeiro
+- Gustavo Rodrigues
+
 ## Experimento rápido: feche o programa e consulte a mesma chave
 
 Na raiz do projeto, em Linux, use Bash e `python3` no PATH. A versão mínima é Python 3.8 e a versão testada foi 3.13. A biblioteca padrão atende a todas as dependências do programa. A execução dispensa compilação. Em Debian ou Ubuntu, instale o interpretador com `sudo apt install python3`, se necessário.

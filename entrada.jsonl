@@ -1,0 +1,2 @@
+{"id":4,"op":"put","key":17, "value":"Recife"}
+{"id":5, "op":"get", "key":17}
